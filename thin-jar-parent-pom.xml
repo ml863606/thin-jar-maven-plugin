@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.yy.tools</groupId>
+    <artifactId>thin-jar-parent</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+
+    <name>Thin JAR Parent POM</name>
+    <description>Parent POM providing thin JAR packaging capabilities</description>
+
+    <properties>
+        <!-- 默认配置属性 -->
+        <thin.jar.project.dir>${project.artifactId}</thin.jar.project.dir>
+        <thin.jar.lib.dir>lib</thin.jar.lib.dir>
+        <thin.jar.config.dir>config</thin.jar.config.dir>
+        <thin.jar.create.scripts>true</thin.jar.create.scripts>
+        <thin.jar.default.port>8080</thin.jar.default.port>
+        <thin.jar.jvm.opts>-Xms256m -Xmx512m</thin.jar.jvm.opts>
+    </properties>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <!-- Spring Boot Maven Plugin -->
+                <plugin>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-maven-plugin</artifactId>
+                    <configuration>
+                        <excludes>
+                            <exclude>
+                                <groupId>org.projectlombok</groupId>
+                                <artifactId>lombok</artifactId>
+                            </exclude>
+                        </excludes>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>repackage-fat</id>
+                            <goals>
+                                <goal>repackage</goal>
+                            </goals>
+                            <configuration>
+                                <classifier>fat</classifier>
+                            </configuration>
+                        </execution>
+                    </executions>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+
+    <profiles>
+        <profile>
+            <id>thin-jar</id>
+            <activation>
+                <property>
+                    <name>thin.jar</name>
+                </property>
+            </activation>
+
+            <build>
+                <plugins>
+                    <!-- 复制依赖 -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>copy-dependencies</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>copy-dependencies</goal>
+                                </goals>
+                                <configuration>
+                                    <outputDirectory>${project.build.directory}/${thin.jar.project.dir}/${thin.jar.lib.dir}</outputDirectory>
+                                    <includeScope>runtime</includeScope>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+
+                    <!-- 复制配置文件 -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-resources-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>copy-config-resources</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>copy-resources</goal>
+                                </goals>
+                                <configuration>
+                                    <outputDirectory>${project.build.directory}/${thin.jar.project.dir}/${thin.jar.config.dir}</outputDirectory>
+                                    <resources>
+                                        <resource>
+                                            <directory>src/main/resources</directory>
+                                            <includes>
+                                                <include>**/*.yml</include>
+                                                <include>**/*.yaml</include>
+                                                <include>**/*.properties</include>
+                                                <include>**/*.xml</include>
+                                                <include>**/*.json</include>
+                                            </includes>
+                                        </resource>
+                                    </resources>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+
+                    <!-- 组织结构和创建脚本 -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>create-thin-jar-distribution</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>run</goal>
+                                </goals>
+                                <configuration>
+                                    <target>
+                                        <!-- 复制thin jar -->
+                                        <copy file="${project.build.directory}/${project.build.finalName}.jar.original"
+                                              tofile="${project.build.directory}/${thin.jar.project.dir}/${project.build.finalName}.jar"
+                                              failonerror="false"/>
+
+                                        <!-- 创建启动脚本 -->
+                                        <condition property="create.scripts">
+                                            <istrue value="${thin.jar.create.scripts}"/>
+                                        </condition>
+
+                                        <sequential if:set="create.scripts">
+                                            <!-- Windows脚本 -->
+                                            <echo file="${project.build.directory}/${thin.jar.project.dir}/start.bat">@echo off
+REM Auto-generated startup script
+echo Starting ${project.artifactId}...
+
+set JAR_NAME=${project.build.finalName}.jar
+set JVM_OPTS=${thin.jar.jvm.opts}
+set APP_OPTS=--server.port=${thin.jar.default.port}
+
+java %JVM_OPTS% -jar "%JAR_NAME%" %APP_OPTS%
+pause</echo>
+
+                                            <!-- Unix脚本 -->
+                                            <echo file="${project.build.directory}/${thin.jar.project.dir}/start.sh">#!/bin/bash
+echo "Starting ${project.artifactId}..."
+
+JAR_NAME="${project.build.finalName}.jar"
+JVM_OPTS="${thin.jar.jvm.opts}"
+APP_OPTS="--server.port=${thin.jar.default.port}"
+
+java $JVM_OPTS -jar "$JAR_NAME" $APP_OPTS</echo>
+
+                                            <chmod file="${project.build.directory}/${thin.jar.project.dir}/start.sh" perm="755"/>
+                                        </sequential>
+
+                                        <!-- 信息输出 -->
+                                        <echo message="=== Thin JAR Distribution Ready ==="/>
+                                        <echo message="Location: ${project.build.directory}/${thin.jar.project.dir}/"/>
+                                    </target>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+
+                    <!-- 配置JAR manifest -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-jar-plugin</artifactId>
+                        <configuration>
+                            <archive>
+                                <manifest>
+                                    <addClasspath>true</addClasspath>
+                                    <classpathPrefix>./${thin.jar.lib.dir}/</classpathPrefix>
+                                    <mainClass>${start-class}</mainClass>
+                                </manifest>
+                            </archive>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>
